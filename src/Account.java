@@ -16,4 +16,16 @@ final class Account {
     long getBalance() {
         return balance;
     }
+
+    void deposit(long amount) {
+        balance = Math.addExact(balance, amount);
+    }
+
+    boolean withdraw(long amount) {
+        if (balance < amount) {
+            return false;
+        }
+        balance -= amount;
+        return true;
+    }
 }

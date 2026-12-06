@@ -43,6 +43,36 @@ public final class Bank {
         return total;
     }
 
+    /**
+     * Пополняет счёт.
+     *
+     * @param id номер счёта
+     * @param amount сумма пополнения
+     * @throws ArithmeticException если новый баланс не помещается в long
+     */
+    public void deposit(int id, long amount) {
+        checkAmount(amount);
+        account(id).deposit(amount);
+    }
+
+    /**
+     * Снимает деньги при достаточном остатке.
+     *
+     * @param id номер счёта
+     * @param amount сумма снятия
+     * @return удалось ли снять деньги
+     */
+    public boolean withdraw(int id, long amount) {
+        checkAmount(amount);
+        return account(id).withdraw(amount);
+    }
+
+    private static void checkAmount(long amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("Сумма должна быть положительной");
+        }
+    }
+
     private Account account(int id) {
         if (id < 1 || id > accounts.size()) {
             throw new IllegalArgumentException("Неизвестный счёт №" + id);
