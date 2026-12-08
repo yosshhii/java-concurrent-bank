@@ -67,6 +67,31 @@ public final class Bank {
         return account(id).withdraw(amount);
     }
 
+    /**
+     * Переводит деньги между разными счетами.
+     *
+     * @param fromId номер счёта отправителя
+     * @param toId номер счёта получателя
+     * @param amount сумма перевода
+     * @return удалось ли выполнить перевод
+     */
+    public boolean transfer(int fromId, int toId, long amount) {
+        checkAmount(amount);
+        if (fromId == toId) {
+            throw new IllegalArgumentException("Для перевода нужны разные счета");
+        }
+        Account from = account(fromId);
+        Account to = account(toId);
+        if (from.getBalance() < amount) {
+            return false;
+        }
+
+        // При переполнении баланса получателя деньги остаются у отправителя.
+        to.deposit(amount);
+        from.withdraw(amount);
+        return true;
+    }
+
     private static void checkAmount(long amount) {
         if (amount <= 0) {
             throw new IllegalArgumentException("Сумма должна быть положительной");
