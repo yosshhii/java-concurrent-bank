@@ -1,8 +1,11 @@
+import java.util.concurrent.locks.ReentrantLock;
+
 /**
  * Хранит номер счёта и остаток в копейках.
  */
 final class Account {
     final int id;
+    final ReentrantLock lock = new ReentrantLock();
     private long balance;
 
     Account(int id, long initialBalance) {

@@ -1,11 +1,11 @@
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Управляет счетами банка. Все суммы указаны в копейках.
  */
 public final class Bank {
-    private final List<Account> accounts = new ArrayList<>();
+    private final Map<Integer, Account> accounts = new ConcurrentHashMap<>();
 
     /**
      * Открывает счёт с заданным остатком.
@@ -14,9 +14,9 @@ public final class Bank {
      * @return номер нового счёта
      * @throws IllegalArgumentException если начальный баланс отрицательный
      */
-    public int openAccount(long initialBalance) {
+    public synchronized int openAccount(long initialBalance) {
         Account account = new Account(accounts.size() + 1, initialBalance);
-        accounts.add(account);
+        accounts.put(account.id, account);
         return account.id;
     }
 
@@ -27,7 +27,13 @@ public final class Bank {
      * @return текущий баланс
      */
     public long getBalance(int id) {
-        return account(id).getBalance();
+        Account account = account(id);
+        account.lock.lock();
+        try {
+            return account.getBalance();
+        } finally {
+            account.lock.unlock();
+        }
     }
 
     /**
@@ -35,12 +41,23 @@ public final class Bank {
      *
      * @return сумма остатков
      */
-    public long getTotalBalance() {
-        long total = 0;
-        for (Account account : accounts) {
-            total = Math.addExact(total, account.getBalance());
+    public synchronized long getTotalBalance() {
+        // Пока открытие счетов приостановлено, их номера идут от 1 до size().
+        int count = accounts.size();
+        for (int id = 1; id <= count; id++) {
+            accounts.get(id).lock.lock();
         }
-        return total;
+        try {
+            long total = 0;
+            for (Account account : accounts.values()) {
+                total = Math.addExact(total, account.getBalance());
+            }
+            return total;
+        } finally {
+            for (int id = count; id >= 1; id--) {
+                accounts.get(id).lock.unlock();
+            }
+        }
     }
 
     /**
@@ -52,7 +69,13 @@ public final class Bank {
      */
     public void deposit(int id, long amount) {
         checkAmount(amount);
-        account(id).deposit(amount);
+        Account account = account(id);
+        account.lock.lock();
+        try {
+            account.deposit(amount);
+        } finally {
+            account.lock.unlock();
+        }
     }
 
     /**
@@ -64,7 +87,13 @@ public final class Bank {
      */
     public boolean withdraw(int id, long amount) {
         checkAmount(amount);
-        return account(id).withdraw(amount);
+        Account account = account(id);
+        account.lock.lock();
+        try {
+            return account.withdraw(amount);
+        } finally {
+            account.lock.unlock();
+        }
     }
 
     /**
@@ -82,14 +111,24 @@ public final class Bank {
         }
         Account from = account(fromId);
         Account to = account(toId);
-        if (from.getBalance() < amount) {
-            return false;
-        }
+        // Встречные переводы захватывают блокировки в одном порядке.
+        Account first = fromId < toId ? from : to;
+        Account second = fromId < toId ? to : from;
+        first.lock.lock();
+        second.lock.lock();
+        try {
+            if (from.getBalance() < amount) {
+                return false;
+            }
 
-        // При переполнении баланса получателя деньги остаются у отправителя.
-        to.deposit(amount);
-        from.withdraw(amount);
-        return true;
+            // При переполнении баланса получателя деньги остаются у отправителя.
+            to.deposit(amount);
+            from.withdraw(amount);
+            return true;
+        } finally {
+            second.lock.unlock();
+            first.lock.unlock();
+        }
     }
 
     private static void checkAmount(long amount) {
@@ -99,9 +138,10 @@ public final class Bank {
     }
 
     private Account account(int id) {
-        if (id < 1 || id > accounts.size()) {
+        Account result = accounts.get(id);
+        if (result == null) {
             throw new IllegalArgumentException("Неизвестный счёт №" + id);
         }
-        return accounts.get(id - 1);
+        return result;
     }
 }
