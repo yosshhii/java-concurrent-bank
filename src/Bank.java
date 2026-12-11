@@ -1,3 +1,4 @@
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -6,6 +7,16 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class Bank {
     private final Map<Integer, Account> accounts = new ConcurrentHashMap<>();
+    private final TransactionLog log = new TransactionLog();
+
+    /**
+     * Возвращает записи в порядке выполнения операций.
+     *
+     * @return неизменяемая копия журнала
+     */
+    public List<Transaction> getTransactions() {
+        return log.snapshot();
+    }
 
     /**
      * Открывает счёт с заданным остатком.
@@ -16,7 +27,13 @@ public final class Bank {
      */
     public synchronized int openAccount(long initialBalance) {
         Account account = new Account(accounts.size() + 1, initialBalance);
-        accounts.put(account.id, account);
+        account.lock.lock();
+        try {
+            accounts.put(account.id, account);
+            log.add(Transaction.Type.OPEN, null, account.id, initialBalance, true);
+        } finally {
+            account.lock.unlock();
+        }
         return account.id;
     }
 
@@ -73,6 +90,7 @@ public final class Bank {
         account.lock.lock();
         try {
             account.deposit(amount);
+            log.add(Transaction.Type.DEPOSIT, null, id, amount, true);
         } finally {
             account.lock.unlock();
         }
@@ -90,7 +108,9 @@ public final class Bank {
         Account account = account(id);
         account.lock.lock();
         try {
-            return account.withdraw(amount);
+            boolean success = account.withdraw(amount);
+            log.add(Transaction.Type.WITHDRAW, id, null, amount, success);
+            return success;
         } finally {
             account.lock.unlock();
         }
@@ -118,12 +138,14 @@ public final class Bank {
         second.lock.lock();
         try {
             if (from.getBalance() < amount) {
+                log.add(Transaction.Type.TRANSFER, fromId, toId, amount, false);
                 return false;
             }
 
             // При переполнении баланса получателя деньги остаются у отправителя.
             to.deposit(amount);
             from.withdraw(amount);
+            log.add(Transaction.Type.TRANSFER, fromId, toId, amount, true);
             return true;
         } finally {
             second.lock.unlock();
